@@ -31,3 +31,6 @@ backend/assets/
 npm-debug.log*
 .DS_Store
 Thumbs.db
+
+# Recorded training samples (landmarks only, but still user data)
+backend/data/

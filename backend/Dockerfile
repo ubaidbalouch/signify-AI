@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir --upgrade pip && pip install --no-cache-dir --ext
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 RUN python -c "from transformers import AutoImageProcessor, AutoModelForImageClassification; AutoImageProcessor.from_pretrained('dima806/asl_alphabet_image_detection'); AutoModelForImageClassification.from_pretrained('dima806/asl_alphabet_image_detection')"
-COPY main.py .
+COPY *.py ./
+COPY models/ models/
 EXPOSE 8000
 CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8000}"]
