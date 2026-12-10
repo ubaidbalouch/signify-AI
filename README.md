@@ -34,7 +34,7 @@ Deep learning makes it possible to bridge this gap without specialized hardware:
 | **Computer Vision** | **OpenCV (`opencv-python-headless`) & Pillow** | Base64 JPEG decoding, BGR-to-RGB color conversion, and dynamic square ROI cropping around detected hand landmarks. |
 | **Inference API** | **FastAPI & Uvicorn** | High-performance Python 3.10 REST API exposing `/health` and `/predict` with CORS support. |
 | **Containerization** | **Docker (`python:3.10-slim`)** | Packages Python 3.10, CPU PyTorch, MediaPipe, and pre-cached ViT model weights into a reproducible container. |
-| **Frontend Studio** | **Next.js 14, React 18, TypeScript** | Responsive 3-step user interface for live webcam capture, confidence thresholding, sentence building, and prediction history review. |
+| **Frontend Studio** | **Next.js 14, React 18, TypeScript, Tailwind CSS & shadcn/ui (Radix)** | Responsive 3-step user interface for live webcam capture, confidence thresholding, sentence building, and prediction history review. |
 
 ---
 
@@ -45,7 +45,7 @@ Deep learning makes it possible to bridge this gap without specialized hardware:
 3. **Real-Time Neural Inference & Stabilization:**
    - If MediaPipe detects no hand, the backend returns `hand_present: false` and rearms character capture.
    - When a hand is detected, the backend crops the hand region and runs ViT forward inference, returning the predicted letter and softmax confidence.
-   - The frontend displays the live candidate, confidence bar, and **Steady Hold (`1/2` → `2/2`)** progress. Once **2 consecutive frames** meet the user's **Required Confidence** threshold (`40%`–`90%`, default `50%`), the letter is appended to **Your Sentence** and recorded in **Recent Predictions**.
+   - The frontend averages letter probabilities over the last 5 frames and shows the live candidate, the top‑3 guesses, a confidence bar and **Steady Hold (`1/3` → `3/3`)** progress. Once the averaged confidence meets the user's **Required Confidence** threshold (`40%`–`90%`, default `50%`) and **3 recent frames agree**, the letter is appended to **Your Sentence** and recorded in **Recent Predictions**.
 4. **Repeat & Edit Controls:** Lowering the hand or switching signs rearms capture for repeated letters. Users can also use **Space**, **Backspace**, **Clear**, **Copy**, and **Speak**.
 
 ---
@@ -112,3 +112,36 @@ npm.cmd run dev
 ```
 
 Open `http://localhost:3000` and click **Start Camera**.
+
+
+---
+
+## Accuracy & Two-Hand Handling
+
+- **Up to two hands are tracked.** The *signing hand* is chosen with the **Auto / Right / Left** control (Auto keeps the previously used hand, otherwise prefers the raised one). The other hand is drawn dashed in the overlay, blanked out of the image crop, and never reaches the classifier.
+- **Left hands are mirrored** so they look like the right hands the image model was trained on; MediaPipe's handedness is corrected for the un-mirrored frames the browser sends.
+- **Landmark classifier (optional, recommended).** A small numpy MLP over the 21 hand landmarks (wrist-centred, scale-normalised, left hands mirrored) ignores background, lighting and skin tone. When `backend/models/letters.npz` exists the API blends it with the ViT (`LANDMARK_WEIGHT`).
+- **Stateless, thread-safe tracker.** `static_image_mode=True` plus a lock, so concurrent users no longer share tracking state.
+- **Word suggestions.** Completions and one/two-edit corrections (`HELO` → `HELLO`, `THNAK` → `THANK`) appear under the sentence box.
+
+### Training the landmark model
+
+```bash
+cd backend
+# 1) Collect: set ALLOW_SAMPLE_COLLECTION=1, start the API + studio, open "Record Training Samples",
+#    and record bursts per letter (include "other hand resting in view" and two-hand scenes).
+#    Only landmarks are stored (data/samples.csv) — never images.
+# 2) Optionally bootstrap from a public image dataset laid out as <root>/A/*.jpg, <root>/B/*.jpg ...
+python extract_landmarks.py path/to/asl_alphabet_train --out data/kaggle.csv --per-class 300
+# 3) Train (holds out whole recording sessions for validation) and evaluate
+python train_landmarks.py data/samples.csv data/kaggle.csv
+python eval.py data/samples.csv       # overall, per-letter, per-scene accuracy + top confusions
+```
+
+Run the tests with `python -m unittest discover -s tests` (backend) and `npm test` (frontend logic).
+
+### Known limitations
+
+- **J and Z** are signed with motion and cannot be recognised from a single frame.
+- **Whole-word signs** (most two-hand ASL signs) are not supported yet: that needs a sequence model trained on a word dataset such as Google's ISLR (250 signs), plus browser-side tracking for the frame rate. The two-hand plumbing here is the groundwork for it.
+- The shipped image model is trained on plain-background photos; real webcam accuracy improves mainly by recording your own samples and training the landmark model.
